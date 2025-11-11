@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>联系人管理</title>
+  <style>
+    :root{
+      --bg:#0f172a; --panel:#111827; --muted:#94a3b8; --text:#e5e7eb;
+      --acc:#22c55e; --acc2:#3b82f6; --warn:#ef4444; --bord:#1f2937;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; background:linear-gradient(135deg,#0b1220,#0f172a 40%,#0b1324);
+      font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;
+      color:var(--text);
+      display:flex; min-height:100vh;
+    }
+    .wrap{display:flex; gap:16px; width:100%; padding:16px; align-items:stretch}
+    .card{
+      background:linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.02));
+      border:1px solid var(--bord); border-radius:14px; padding:16px; backdrop-filter: blur(6px);
+      box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
+    }
+    .left{flex:0 0 320px}
+    .right{flex:1 1 auto; min-width:0}
+    h1{font-size:20px; margin:0 0 12px}
+    label{display:block; font-size:12px; color:var(--muted); margin:10px 0 6px}
+    input{
+      width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--bord);
+      background:#0b1220; color:var(--text); outline:none;
+    }
+    input:focus{border-color:#334155; box-shadow:0 0 0 3px rgba(59,130,246,.15)}
+    .row{display:flex; gap:10px}
+    .btn{
+      padding:10px 14px; border:none; border-radius:10px; cursor:pointer; color:#fff; font-weight:600;
+      background:linear-gradient(180deg, var(--acc2), #2563eb);
+      box-shadow: 0 8px 20px rgba(37,99,235,.35);
+    }
+    .btn.secondary{background:linear-gradient(180deg,#10b981,#059669); box-shadow:0 8px 20px rgba(16,185,129,.3)}
+    .btn.danger{background:linear-gradient(180deg,#ef4444,#dc2626); box-shadow:0 8px 20px rgba(239,68,68,.3)}
+    .toolbar{display:flex; gap:10px; align-items:center; margin-bottom:10px}
+    .list{display:flex; flex-direction:column; gap:10px; max-height:70vh; overflow:auto; padding-right:6px}
+    .item{
+      display:grid; grid-template-columns: 1fr 140px 1fr auto; gap:10px; align-items:center;
+      padding:12px; border:1px solid var(--bord); border-radius:12px; background:rgba(17,24,39,.7);
+    }
+    .meta{font-size:12px; color:var(--muted)}
+    .actions{display:flex; gap:8px}
+    .tag{font-size:12px; color:#a5b4fc; border:1px solid #312e81; padding:2px 6px; border-radius:999px}
+    .stat{color:#a7f3d0}
+    .toast{
+      position:fixed; right:16px; bottom:16px; background:#111827; color:#e5e7eb;
+      border:1px solid var(--bord); border-radius:12px; padding:10px 12px; opacity:0; transform:translateY(10px);
+      transition:.25s; box-shadow:0 10px 25px rgba(0,0,0,.4)
+    }
+    .toast.show{opacity:1; transform:translateY(0)}
+    @media (max-width:900px){
+      .wrap{flex-direction:column}
+      .left{flex:1 1 auto}
+      .item{grid-template-columns: 1fr 1fr; grid-template-areas:
+        "name actions"
+        "phone email"
+        "times times";
+      }
+    }
+    .hint{font-size:12px; color:var(--muted)}
+    .empty{padding:30px; text-align:center; color:var(--muted); border:1px dashed #334155; border-radius:12px}
+    .hr{height:1px; background:#1f2937; margin:12px 0}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card left">
+      <h1>新增联系人</h1>
+      <label>姓名</label>
+      <input id="name" placeholder="张三" />
+      <label>手机（6-15位数字）</label>
+      <input id="phone" placeholder="13800138000" />
+      <label>邮箱</label>
+      <input id="email" placeholder="name@example.com" />
+      <div class="hr"></div>
+      <div class="row">
+        <button class="btn secondary" id="saveBtn">保存</button>
+        <button class="btn" id="clearBtn">清空</button>
+      </div>
+      <div class="hr"></div>
+      <div class="hint">
+        默认连接后端：<span id="baseShow"></span><br />
+        如需修改，请编辑本文件顶部脚本中的 DEFAULT_BASE。
+      </div>
+    </div>
+
+    <div class="card right">
+      <div class="toolbar">
+        <input id="keyword" placeholder="搜索姓名或手机号..." />
+        <button class="btn" id="searchBtn">搜索</button>
+        <div style="flex:1"></div>
+        <span class="tag">总数 <span class="stat" id="total">0</span></span>
+      </div>
+      <div id="list" class="list"></div>
+      <div id="empty" class="empty" style="display:none">暂无数据</div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    // 1) 配置后端地址
+    const DEFAULT_BASE = 'http://127.0.0.1:8000';
+    // 当从 file:// 打开时，使用默认；若已部署同源，可改为 window.location.origin
+    const BASE = DEFAULT_BASE;
+    document.getElementById('baseShow').textContent = BASE;
+
+    // 2) 简易工具
+    const $ = (id)=>document.getElementById(id);
+    function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1800); }
+
+    // 3) API 封装
+    async function api(path, options={}){
+      const res = await fetch(BASE + path, {
+        headers: {'Content-Type': 'application/json'},
+        ...options
+      });
+      if(!res.ok){
+        let detail = '';
+        try{ const j = await res.json(); detail = j.detail || JSON.stringify(j); }catch{}
+        throw new Error(`HTTP ${res.status} ${res.statusText} ${detail}`);
+      }
+      const text = await res.text();
+      return text ? JSON.parse(text) : null;
+    }
+
+    // 4) 渲染列表
+    async function refresh(){
+      const kw = $('keyword').value.trim();
+      const rows = await api('/contacts?keyword=' + encodeURIComponent(kw));
+      const list = $('list'); list.innerHTML = '';
+      $('empty').style.display = rows.length ? 'none' : 'block';
+      for(const r of rows){
+        const div = document.createElement('div');
+        div.className = 'item';
+        const times = [];
+        if(r.created_at) times.push('创建 ' + r.created_at);
+        if(r.updated_at) times.push('更新 ' + r.updated_at);
+        div.innerHTML = `
+          <div>
+            <div style="font-weight:700">${r.name} <span class="meta">#${r.id}</span></div>
+            <div class="meta">${times.join(' · ')}</div>
+          </div>
+          <div><span class="meta">手机</span><br>${r.phone}</div>
+          <div><span class="meta">邮箱</span><br>${r.email ?? '-'}</div>
+          <div class="actions">
+            <button class="btn" data-edit="${r.id}">编辑</button>
+            <button class="btn danger" data-del="${r.id}">删除</button>
+          </div>
+        `;
+        list.appendChild(div);
+      }
+      const s = await api('/stats');
+      $('total').textContent = s.total;
+    }
+
+    // 5) 事件
+    $('searchBtn').onclick = refresh;
+    $('keyword').addEventListener('keydown', e=>{ if(e.key==='Enter') refresh(); });
+
+    $('saveBtn').onclick = async ()=>{
+      const name=$('name').value.trim();
+      const phone=$('phone').value.trim();
+      const email=$('email').value.trim() || null;
+      if(!name || !phone){ toast('请填写姓名和手机'); return; }
+      try{
+        await api('/contacts', {method:'POST', body: JSON.stringify({name, phone, email})});
+        toast('已保存'); clearForm(); refresh();
+      }catch(err){ toast(err.message); }
+    };
+
+    $('clearBtn').onclick = clearForm;
+    function clearForm(){ $('name').value=''; $('phone').value=''; $('email').value=''; }
+
+    $('list').addEventListener('click', async (e)=>{
+      const delId = e.target.getAttribute('data-del');
+      const editId = e.target.getAttribute('data-edit');
+      if(delId){
+        if(!confirm('确定删除该联系人？')) return;
+        try{ await api('/contacts/'+delId, {method:'DELETE'}); toast('已删除'); refresh(); }
+        catch(err){ toast(err.message); }
+      }else if(editId){
+        const name = prompt('新姓名:'); if(name===null) return;
+        const phone = prompt('新手机号(6-15位数字):'); if(phone===null) return;
+        const email = prompt('新邮箱(可留空):') || null;
+        try{
+          await api('/contacts/'+editId, {method:'PUT', body: JSON.stringify({name, phone, email})});
+          toast('已更新'); refresh();
+        }catch(err){ toast(err.message); }
+      }
+    });
+
+    // 6) 初始加载
+    refresh().catch(e=>toast(e.message));
+  </script>
+</body>
+</html>
